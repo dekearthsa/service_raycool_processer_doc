@@ -1,0 +1,199 @@
+openapi: 3.0.3
+info:
+  title: Raycool Sensor Data Processor API
+  description: |
+    AWS Lambda service สำหรับรับข้อมูลจาก sensor แล้วบันทึกลง **DynamoDB** และ **S3 Data Lake**
+
+    รองรับข้อมูล 3 ประเภท:
+    - `temp_humid` — อุณหภูมิและความชื้น
+    - `surface_temp` — อุณหภูมิพื้นผิว
+    - `meter` — มิเตอร์ไฟฟ้า
+  version: 1.0.0
+
+servers:
+  - url: https://6cq2hsx83h.execute-api.ap-southeast-1.amazonaws.com/data
+    description: Production (ap-southeast-1)
+
+paths:
+  /raycool-in:
+    post:
+      summary: บันทึกข้อมูล sensor
+      description: |
+        รับข้อมูลจาก sensor แปลง format แล้วเก็บลง DynamoDB (table: `telemetry`) และ S3 (bucket: `iam-datalake`)
+        - `systemID` (PK) = `sensor_id`
+        - `timestamp` (SK) = Unix timestamp (ms)
+        - `data` = JSON string ของ `{ type, ...payload }`
+        - `ttl` = 90 วันนับจากเวลาที่รับข้อมูล
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/TempHumidRequest"
+                - $ref: "#/components/schemas/SurfaceTempRequest"
+                - $ref: "#/components/schemas/MeterRequest"
+            examples:
+              temp_humid:
+                summary: อุณหภูมิและความชื้น
+                value:
+                  sensor_id: sensor_th_001
+                  type: temp_humid
+                  payload:
+                    temp: 27.5
+                    humid: 68.2
+              surface_temp:
+                summary: อุณหภูมิพื้นผิว
+                value:
+                  sensor_id: sensor_st_001
+                  type: surface_temp
+                  payload:
+                    temp: 31.8
+              meter:
+                summary: มิเตอร์ไฟฟ้า
+                value:
+                  sensor_id: sensor_meter_001
+                  type: meter
+                  payload:
+                    current: 4.25
+                    voltage: 228.6
+                    instantenous_electricPower: 971.55
+                    integrated_electricPower: 12450.8
+      responses:
+        "200":
+          description: บันทึกข้อมูลสำเร็จ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+              example:
+                status: ok
+        "500":
+          description: เกิดข้อผิดพลาด
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Invalid payload: missing sensor_id, type, or payload"
+
+components:
+  schemas:
+    # ── Request Schemas ──────────────────────────────────────
+
+    TempHumidRequest:
+      type: object
+      required: [sensor_id, type, payload]
+      properties:
+        sensor_id:
+          type: string
+          example: sensor_th_001
+          description: รหัสเซ็นเซอร์
+        type:
+          type: string
+          enum: [temp_humid]
+          description: ประเภทเซ็นเซอร์
+        payload:
+          $ref: "#/components/schemas/TempHumidPayload"
+
+    SurfaceTempRequest:
+      type: object
+      required: [sensor_id, type, payload]
+      properties:
+        sensor_id:
+          type: string
+          example: sensor_st_001
+          description: รหัสเซ็นเซอร์
+        type:
+          type: string
+          enum: [surface_temp]
+          description: ประเภทเซ็นเซอร์
+        payload:
+          $ref: "#/components/schemas/SurfaceTempPayload"
+
+    MeterRequest:
+      type: object
+      required: [sensor_id, type, payload]
+      properties:
+        sensor_id:
+          type: string
+          example: sensor_meter_001
+          description: รหัสเซ็นเซอร์
+        type:
+          type: string
+          enum: [meter]
+          description: ประเภทเซ็นเซอร์
+        payload:
+          $ref: "#/components/schemas/MeterPayload"
+
+    # ── Payload Schemas ──────────────────────────────────────
+
+    TempHumidPayload:
+      type: object
+      required: [temp, humid]
+      properties:
+        temp:
+          type: number
+          format: float
+          example: 27.5
+          description: อุณหภูมิ (°C)
+        humid:
+          type: number
+          format: float
+          example: 68.2
+          description: ความชื้นสัมพัทธ์ (%)
+
+    SurfaceTempPayload:
+      type: object
+      required: [temp]
+      properties:
+        temp:
+          type: number
+          format: float
+          example: 31.8
+          description: อุณหภูมิพื้นผิว (°C)
+
+    MeterPayload:
+      type: object
+      required: [current, voltage, instantenous_electricPower, integrated_electricPower]
+      properties:
+        current:
+          type: number
+          format: float
+          example: 4.25
+          description: กระแสไฟฟ้า (A)
+        voltage:
+          type: number
+          format: float
+          example: 228.6
+          description: แรงดันไฟฟ้า (V)
+        instantenous_electricPower:
+          type: number
+          format: float
+          example: 971.55
+          description: กำลังไฟฟ้าขณะนั้น (W)
+        integrated_electricPower:
+          type: number
+          format: float
+          example: 12450.8
+          description: กำลังไฟฟ้าสะสม (Wh)
+
+    # ── Response Schemas ─────────────────────────────────────
+
+    SuccessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: error
+        message:
+          type: string
+          example: "Invalid payload: missing sensor_id, type, or payload"
